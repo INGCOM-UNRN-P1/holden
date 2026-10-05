@@ -37,7 +37,7 @@ def test_error_json_lista_las_funciones_soportadas():
     res = CliRunner().invoke(app, ["generate", "printf", "--json"])
     datos = json.loads(res.output)
     assert datos["ok"] is False
-    assert set(datos["soportadas"]) == {"malloc", "fopen", "rand"}
+    assert set(datos["soportadas"]) == {"malloc", "fopen", "fread", "fwrite", "fclose", "rand"}
 
 
 def test_las_cabeceras_usan_el_prototipo_real():

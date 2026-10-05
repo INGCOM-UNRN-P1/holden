@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 import typer
 from yutani.cli import crear_app
@@ -14,7 +14,7 @@ from rich.syntax import Syntax
 from rich.table import Table
 
 from holden import __version__
-from holden.core.generator import PLANTILLAS_MOCKS, FuncionNoSoportada, generar_mock
+from holden.core.generator import PLANTILLAS_MOCKS, FuncionNoSoportada, generar_conjunto, generar_mock
 
 console = Console()
 err_console = Console(stderr=True)
@@ -31,14 +31,19 @@ app = crear_app(
 
 @app.command("generate")
 def generate_cmd(
-    funcion: str = typer.Argument(..., help="Nombre de la función a mockear (ej: 'malloc', 'fopen', 'rand')."),
+    funciones: List[str] = typer.Argument(..., help="Funciones a mockear (ej: 'malloc', 'fopen fwrite', 'rand'). Varias van en un solo archivo con holden_reset()."),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Archivo de destino donde escribir el código C del mock."),
-    fail_at: int = typer.Option(1, "--fail-at", "-n", help="Número de invocación en la que inyectar el fallo (retornar NULL)."),
+    fail_at: int = typer.Option(1, "--fail-at", "-n", help="Número de invocación en la que inyectar el fallo (retornar NULL, 0 o EOF)."),
+    seed: int = typer.Option(42, "--seed", "-s", help="Semilla fija de rand(): srand() del programa se ignora."),
+    errno_simulado: Optional[str] = typer.Option(None, "--errno", "-e", help="Causa del fallo de archivos: ENOENT, EACCES, ENOSPC (disco lleno), EIO…"),
     json_output: bool = typer.Option(False, "--json", help="Salida estructurada en JSON."),
 ) -> None:
     """Genera un archivo C con la implementación del mock y wrapper de la función."""
     try:
-        mock = generar_mock(funcion, fail_at=fail_at)
+        if len(funciones) == 1:
+            mock = generar_mock(funciones[0], fail_at=fail_at, seed=seed, errno=errno_simulado)
+        else:
+            mock = generar_conjunto(funciones, fail_at=fail_at, seed=seed, errno=errno_simulado)
     except FuncionNoSoportada as exc:
         if json_output:
             print(json.dumps({"ok": False, "error": str(exc), "soportadas": sorted(PLANTILLAS_MOCKS)}, ensure_ascii=False))
@@ -53,15 +58,18 @@ def generate_cmd(
         print(json.dumps(mock.to_dict(), indent=2, ensure_ascii=False))
         raise typer.Exit(code=0)
 
+    flags = " ".join(mock.flags_enlace)
     if output:
         console.print(f"[green]✓ Mock generado exitosamente en {output}[/green]")
-        console.print(f"[dim]Para compilar con GCC, agregá: '-Wl,--wrap={funcion}' y vinculá '{output.name}'[/dim]")
+        console.print(f"[dim]Para compilar con GCC, agregá: '{flags}' y vinculá '{output.name}'.[/dim]")
     else:
         console.print(Panel(
             Syntax(mock.codigo_c, "c", theme="monokai", line_numbers=True),
-            title=f"Mock para {funcion}() (Falla en llamada #{fail_at})",
+            title=f"Mock para {mock.funcion_objetivo} · enlazar con {flags}",
             border_style="cyan",
         ))
+    console.print("[dim]Entre tests: holden_reset_<función>() vuelve el contador a cero (holden_reset() si "
+                  "generaste varias) y holden_fallar_en_<función>(n) cambia en qué llamada falla.[/dim]")
 
 
 @app.command("list")
@@ -71,8 +79,11 @@ def list_cmd(
     """Lista las funciones con soporte de mocks preconfigurados."""
     inventario = [
         ("malloc", "Fallo forzado NULL", "Verifica si el alumno chequea retornos de memoria"),
-        ("fopen", "Fallo forzado NULL", "Verifica chequeo de existencia de archivos"),
-        ("rand", "Semilla fija determinista", "Reproducibilidad exacta en tests de azar"),
+        ("fopen", "Fallo forzado NULL + errno", "Verifica chequeo de existencia y permisos de archivos"),
+        ("fread", "Fallo forzado 0 + errno", "Verifica que se controle el valor de retorno de cada lectura"),
+        ("fwrite", "Fallo forzado 0 + errno (ENOSPC)", "Simula disco lleno al escribir"),
+        ("fclose", "Fallo forzado EOF + errno", "Verifica que se controle el cierre (vaciado del búfer)"),
+        ("rand", "Semilla fija determinista (rand y srand)", "Reproducibilidad exacta en tests de azar"),
     ]
     if json_output:
         print(json.dumps(

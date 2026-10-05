@@ -46,7 +46,7 @@ def test_una_funcion_sin_plantilla_falla_en_vez_de_inventar_un_mock():
 
 def test_el_mockspec_tiene_los_campos_que_el_manual_lista():
     campos = set(generar_mock("malloc").to_dict())
-    assert campos == {"funcion", "estrategia", "parametros", "cabecera_c", "codigo_c"}
+    assert campos == {"funcion", "estrategia", "parametros", "cabecera_c", "codigo_c", "flags_enlace"}
 
 
 @pytest.fixture

@@ -46,4 +46,4 @@ def test_list_json():
     res = CliRunner().invoke(app, ["list", "--json"])
     assert res.exit_code == 0
     datos = json.loads(res.output)
-    assert {f["funcion"] for f in datos["funciones"]} == {"malloc", "fopen", "rand"}
+    assert {f["funcion"] for f in datos["funciones"]} == {"malloc", "fopen", "fread", "fwrite", "fclose", "rand"}

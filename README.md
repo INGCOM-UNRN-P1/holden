@@ -45,7 +45,21 @@ holden generate malloc --json
 
 # 3. Listar funciones mockeables soportadas
 holden list
+
+# 4. Archivos: fwrite falla con disco lleno (errno = ENOSPC) en la primera escritura
+holden generate fwrite --errno ENOSPC -o mock_fwrite.c
+
+# 5. Varias funciones en un archivo, con rand()/srand() de semilla fija
+holden generate fopen fread rand --seed 7 -o mocks.c
+gcc main.c mocks.c -Wl,--wrap=fopen -Wl,--wrap=fread -Wl,--wrap=rand -Wl,--wrap=srand
 ```
+
+Mocks disponibles: `malloc`, `fopen`, `fread`, `fwrite`, `fclose` (fallan desde la llamada
+`--fail-at` y dejan en `errno` la causa simulada: `ENOENT`, `EACCES`, `ENOSPC`, `EIO`…) y `rand`
+(con `srand`: la semilla del programa se ignora y la secuencia es siempre la misma). Cada mock trae
+`holden_reset_<función>()` y `holden_fallar_en_<función>(n)`; con varias funciones, `holden_reset()`
+las vuelve a todas al estado inicial. Llamalo al principio de cada test: si no, el contador sigue
+del test anterior y el resultado depende del orden.
 
 <!-- p1:referencia:inicio — generado por p1-tools/scripts/readme_generado.py: no editar a mano -->
 

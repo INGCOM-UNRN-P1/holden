@@ -17,6 +17,8 @@ class MockSpec:
     parametros: Dict[str, Any] = field(default_factory=dict)
     cabecera_c: str = ""
     codigo_c: str = ""
+    # Lo que hay que agregar al enlazar (`-Wl,--wrap=malloc`…).
+    flags_enlace: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -25,4 +27,5 @@ class MockSpec:
             "parametros": self.parametros,
             "cabecera_c": self.cabecera_c,
             "codigo_c": self.codigo_c,
+            "flags_enlace": self.flags_enlace,
         }

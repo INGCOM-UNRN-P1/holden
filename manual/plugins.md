@@ -21,7 +21,7 @@ Esta guía explica cómo se extiende **`holden`** (agregando plantillas de mocks
 
 - **Plantillas**: `PLANTILLAS_MOCKS` en `src/holden/core/generator.py` asocia el nombre de una función (`malloc`, `fopen`, `rand`) con el código C del wrapper.
 - **Cabeceras**: `CABECERAS_MOCKS` guarda el prototipo real de cada wrapper.
-- **Formato de comunicación**: el dataclass `MockSpec` (`funcion`, `estrategia`, `parametros`, `cabecera_c`, `codigo_c`), que `to_dict()` convierte en JSON. No se usa Pydantic.
+- **Formato de comunicación**: el dataclass `MockSpec` (`funcion`, `estrategia`, `parametros`, `cabecera_c`, `codigo_c`, `flags_enlace`), que `to_dict()` convierte en JSON. No se usa Pydantic.
 
 Lo que sí es un punto de extensión estándar es la **integración con ripley**: `holden` se registra como satélite en el grupo `ripley.plugins` de su `pyproject.toml`:
 
@@ -41,7 +41,7 @@ Como ejemplo agregamos `calloc`, que falla a partir de la N-ésima invocación i
 
 ### Paso 1: Escribir la plantilla
 
-En `PLANTILLAS_MOCKS` el código C se formatea con `str.format`, así que las llaves del C van **duplicadas** (`{{` y `}}`) y los únicos campos son `{fail_at}` y `{seed}`:
+En `PLANTILLAS_MOCKS` el código C se formatea con `str.format`, así que las llaves del C van **duplicadas** (`{{` y `}}`) y los campos son `{f}` (el nombre de la función), `{fail_at}`, `{seed}` y `{errno}`. Las plantillas de HOLDEN agregan además `holden_reset_<f>()` y `holden_fallar_en_<f>(n)` para que cada test empiece de cero; este ejemplo mínimo no las tiene:
 
 ````{code-block} python
 :linenos:
@@ -99,7 +99,8 @@ except FuncionNoSoportada as error:
     print(error)          # p. ej. pedir "printf"
 else:
     print(mock.funcion_objetivo)   # "malloc"
-    print(mock.parametros)         # {"fail_at": 3, "seed": 42}
+    print(mock.parametros)         # {"fail_at": 3}
+    print(mock.flags_enlace)       # ["-Wl,--wrap=malloc"]
     open("mock_malloc.c", "w").write(mock.codigo_c)
 ````
 

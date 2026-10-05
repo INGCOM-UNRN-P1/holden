@@ -64,18 +64,20 @@ Genera un archivo C con la implementación del mock y wrapper de la función.
 #### Argumentos
 | Argumento | Tipo | Descripción |
 | :--- | :--- | :--- |
-| `funcion` | `str` | Nombre de la función a mockear (ej: 'malloc', 'fopen', 'rand'). |
+| `funciones` | `List[str]` | Funciones a mockear (`malloc`, `fopen`, `fread`, `fwrite`, `fclose`, `rand`). Varias van en un solo archivo con `holden_reset()`. |
 
 #### Opciones y Banderas
 | Opción / Banderas | Tipo | Por Defecto | Descripción |
 | :--- | :--- | :--- | :--- |
 | `--output`, `-o` | `Optional[Path]` | `None` | Archivo de destino donde escribir el código C del mock. |
-| `--fail-at`, `-n` | `int` | `1` | Número de invocación en la que inyectar el fallo (retornar NULL). |
+| `--fail-at`, `-n` | `int` | `1` | Número de invocación en la que inyectar el fallo (retornar NULL, 0 o EOF). |
+| `--seed`, `-s` | `int` | `42` | Semilla fija de `rand()`: `srand()` del programa se ignora. |
+| `--errno`, `-e` | `Optional[str]` | `None` | Causa del fallo de archivos: `ENOENT`, `EACCES`, `ENOSPC`, `EIO`… |
 | `--json` | `bool` | `False` | Salida estructurada en JSON. |
 
 #### Ejemplo de Invocación
 ```bash
-holden generate <funcion>
+holden generate <funcion> [<funcion>...]
 ```
 
 ### `holden list`
