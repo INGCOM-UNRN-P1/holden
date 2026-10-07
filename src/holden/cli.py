@@ -49,7 +49,7 @@ def generate_cmd(
             print(json.dumps({"ok": False, "error": str(exc), "soportadas": sorted(PLANTILLAS_MOCKS)}, ensure_ascii=False))
         else:
             err_console.print(f"[bold red]{exc}[/bold red]")
-        raise typer.Exit(code=2)
+        raise typer.Exit(code=2) from exc
 
     if output:
         output.write_text(mock.codigo_c, encoding="utf-8")
