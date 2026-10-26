@@ -69,6 +69,118 @@ def generate_cmd(
                   "fallos programados y semilla); holden_fallar_en_<función>(n) cambia en qué llamada falla.[/dim]")
 
 
+def _pares(valores: Optional[List[str]], opcion: str) -> dict:
+    pares = {}
+    for valor in valores or []:
+        clave, igual, dato = valor.partition("=")
+        if not igual or not clave or not dato:
+            raise typer.BadParameter(f"se escribe función=valor (por ejemplo malloc=2), no «{valor}»", param_hint=opcion)
+        pares[clave.strip().lower()] = dato.strip()
+    return pares
+
+
+@app.command("run")
+def run_cmd(
+    binario: Path = typer.Argument(..., exists=True, dir_okay=False, help="Programa ya compilado (por ejemplo, el de una entrega)."),
+    argumentos: Optional[List[str]] = typer.Argument(None, help="Argumentos del programa (después de --)."),
+    fallar: Optional[List[str]] = typer.Option(None, "--fallar", "-f", help="función=n: la llamada n a la función (y las siguientes) falla. malloc, fopen, fread, fwrite o fclose; se repite."),
+    errno_simulado: Optional[List[str]] = typer.Option(None, "--errno", "-e", help="función=ERRNO: la causa que queda en errno (fopen=EACCES, fwrite=ENOSPC…)."),
+    semilla: Optional[int] = typer.Option(None, "--semilla", "--seed", "-s", help="rand() con semilla fija (srand del programa se ignora)."),
+    entrada: Optional[Path] = typer.Option(None, "--stdin", "-i", exists=True, dir_okay=False, help="Archivo para la entrada estándar del programa."),
+    timeout: float = typer.Option(10.0, "--timeout", "-t", help="Segundos antes de cortar el programa."),
+    json_output: bool = typer.Option(False, "--json", help="Resultado estructurado en JSON (para dredd)."),
+) -> None:
+    """Corre un binario con fallos inyectados por LD_PRELOAD, sin recompilarlo ni tocar sus fuentes.
+
+    La misma semántica que los mocks de `generate` y que P1_FALLAR_EN: falla desde la llamada n, con
+    la causa en errno. Sale con 0 si el programa terminó sin caerse (cualquier código de salida), 1 si
+    se cayó por una señal o no terminó a tiempo, y 2 si no se pudo correr. Sólo Linux.
+    """
+    import os
+    import signal
+    import subprocess
+    import tempfile
+
+    from holden.core.preload import PreloadNoDisponible, biblioteca_preload, entorno_de_fallos, leer_informe
+
+    try:
+        fallos = {f: int(n) for f, n in _pares(fallar, "--fallar").items()}
+    except ValueError as exc:
+        raise typer.BadParameter("la llamada tiene que ser un número entero", param_hint="--fallar") from exc
+    try:
+        variables = entorno_de_fallos(fallos, _pares(errno_simulado, "--errno"), semilla)
+        biblioteca = biblioteca_preload()
+    except (ValueError, PreloadNoDisponible) as exc:
+        err_console.print(f"[bold red]Error:[/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    with tempfile.TemporaryDirectory(prefix="holden-") as tmp:
+        informe = Path(tmp) / "informe.txt"
+        entorno = {**os.environ, **variables, "LD_PRELOAD": str(biblioteca), "HOLDEN_INFORME": str(informe)}
+        comando = [str(binario.resolve()), *(argumentos or [])]
+        try:
+            with (entrada.open("rb") if entrada else open(os.devnull, "rb")) as stdin:
+                res = subprocess.run(comando, stdin=stdin, capture_output=True, timeout=timeout, env=entorno)
+            codigo, sin_terminar = res.returncode, False
+            salida, error = res.stdout, res.stderr
+        except subprocess.TimeoutExpired as exc:
+            codigo, sin_terminar = None, True
+            salida, error = exc.stdout or b"", exc.stderr or b""
+        except OSError as exc:
+            err_console.print(f"[bold red]Error:[/bold red] no se pudo ejecutar {binario}: {exc}")
+            raise typer.Exit(code=2) from exc
+        inyectados, totales = leer_informe(informe)
+        inyectados = inyectados[:50]  # «desde la llamada n» falla todas las siguientes: alcanza con las primeras
+
+    senal = signal.Signals(-codigo).name if codigo is not None and codigo < 0 else None
+    resistio = not sin_terminar and senal is None
+    resultado = {
+        "schema_version": "1.0.0",
+        "binario": str(binario),
+        "fallos_pedidos": fallos,
+        "fallos_inyectados": inyectados,
+        "llamadas": totales,
+        "codigo_salida": codigo if codigo is None or codigo >= 0 else None,
+        "senal": senal,
+        "sin_terminar": sin_terminar,
+        "resistio": resistio,
+        "salida": salida.decode("utf-8", "replace")[-4000:],
+        "error": error.decode("utf-8", "replace")[-4000:],
+    }
+    if json_output:
+        print(json.dumps(resultado, indent=2, ensure_ascii=False))
+        raise typer.Exit(code=0 if resistio else 1)
+
+    if not inyectados and fallos:
+        console.print("[yellow]· El programa no llegó a la llamada pedida: no se inyectó ningún fallo.[/yellow]")
+    for f in inyectados:
+        console.print(f"[cyan]· Falló {f['funcion']} (llamada {f['llamada']}).[/cyan]")
+    if sin_terminar:
+        console.print(f"[bold red]✗ El programa no terminó en {timeout:g} s.[/bold red]")
+    elif senal:
+        console.print(f"[bold red]✗ El programa se cayó ({senal}) con el fallo inyectado: no maneja el error.[/bold red]")
+    else:
+        console.print(f"[bold green]✓ El programa terminó sin caerse (código {codigo}).[/bold green]")
+    raise typer.Exit(code=0 if resistio else 1)
+
+
+@app.command("preload")
+def preload_cmd(
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Dónde dejar la biblioteca (por defecto, la caché de holden)."),
+) -> None:
+    """Compila la biblioteca de interposición y muestra cómo usarla a mano con LD_PRELOAD."""
+    from holden.core.preload import PreloadNoDisponible, biblioteca_preload
+
+    try:
+        biblioteca = biblioteca_preload(output)
+    except PreloadNoDisponible as exc:
+        err_console.print(f"[bold red]Error:[/bold red] {exc}")
+        raise typer.Exit(code=2) from exc
+    print(biblioteca)
+    err_console.print(f"[dim]Uso: HOLDEN_FALLAR_EN_MALLOC=2 HOLDEN_ERRNO_FOPEN=EACCES HOLDEN_SEMILLA=7 "
+                      f"HOLDEN_INFORME=informe.txt LD_PRELOAD={biblioteca} ./programa[/dim]")
+
+
 @app.command("list")
 def list_cmd(
     json_output: bool = typer.Option(False, "--json", help="Salida estructurada en JSON."),

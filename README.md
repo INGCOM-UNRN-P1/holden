@@ -13,9 +13,13 @@ HOLDEN permite generar mocks y envoltorios de enlace (`-Wl,--wrap=symbol`) para 
 - Síntesis de funciones de sustitución (Mocks y Stubs) a nivel de código fuente y de enlazador GNU (`ld --wrap`).
 - Inyección determinista y programable de fallos de biblioteca: `malloc` retornando `NULL`, `fopen` fallando con error de archivo inexistente (`ENOENT`), o simulación de lecturas truncadas.
 - Generación de semillas deterministas para funciones pseudoaleatorias (`rand()`).
+- Fallos en un binario ya compilado, sin recompilar ni tocar sus fuentes (`holden run`, Linux): una
+  biblioteca precargada con `LD_PRELOAD` y configurada por variables de entorno, para evaluar la
+  entrega de un estudiante (dredd) con la misma semántica que `P1_FALLAR_EN`.
 
 ### Qué no cubre (Límites y Delegación)
-- Inyección de fallos dinámica en tiempo de ejecución vía `LD_PRELOAD` sin recompilar (delegado a `vasquez`).
+- Campañas de escenarios de fallo con su informe de robustez (`vasquez inject`, `vasquez plan`): holden
+  sólo ofrece el mecanismo para un binario (`holden run`), con la misma semántica que sus mocks.
 - Ejecución aislada de casos de prueba con límites de CPU (delegado a `nostromo`).
 - Generación de mutaciones de código fuente (delegado a `vassili`).
 
@@ -62,6 +66,25 @@ funciones) trae `holden_reset()`, que vuelve todos los mocks al estado del archi
 llamada que falla (aunque un test la haya cambiado con `holden_fallar_en_*`) y la semilla de `rand`.
 Llamalo entre tests (p1_test lo hace solo con `P1_FALLAR_EN`): si no, lo que programó un test sigue
 armado en el siguiente y el resultado depende del orden.
+
+### Fallos en un binario sin recompilar: `holden run`
+
+```bash
+# La segunda reserva devuelve NULL: ¿el programa lo verifica o se cae?
+holden run ./tp --fallar malloc=2
+
+# fopen falla con permiso denegado; rand con semilla fija; JSON para dredd
+holden run ./tp -f fopen=1 -e fopen=EACCES --semilla 7 --stdin casos/entrada.txt --json -- datos.txt
+```
+
+Sale con 0 si el programa terminó sin caerse (con cualquier código de salida: devolver un error es
+manejarlo), 1 si se cayó por una señal o no terminó a tiempo y 2 si no se pudo correr. El JSON dice
+qué fallos se inyectaron (`fallos_inyectados`: función y llamada; vacío si el programa nunca llegó a
+esa llamada), cuántas llamadas hubo a cada función, la señal y la salida. Las funciones son las de
+los mocks (`malloc`, `fopen`, `fread`, `fwrite`, `fclose` y `rand`/`srand`); `malloc` cuenta también
+las reservas internas de la biblioteca de C. `holden preload` deja la biblioteca para usarla a mano:
+`HOLDEN_FALLAR_EN_MALLOC=2 HOLDEN_ERRNO_FOPEN=EACCES HOLDEN_SEMILLA=7 HOLDEN_INFORME=informe.txt
+LD_PRELOAD=… ./programa`. Sólo Linux con glibc; en Windows y macOS, los mocks con `--wrap`.
 
 <!-- p1:referencia:inicio — generado por p1-tools/scripts/readme_generado.py: no editar a mano -->
 
