@@ -107,6 +107,8 @@ LD_PRELOAD=… ./programa`. Sólo Linux con glibc; en Windows y macOS, los mocks
 | Comando | Descripción |
 |:--|:--|
 | `holden generate` | Genera un archivo C con la implementación del mock y wrapper de la función. |
+| `holden run` | Corre un binario con fallos inyectados por LD_PRELOAD, sin recompilarlo ni tocar sus fuentes. |
+| `holden preload` | Compila la biblioteca de interposición y muestra cómo usarla a mano con LD_PRELOAD. |
 | `holden list` | Lista las funciones con soporte de mocks preconfigurados. |
 | `holden doctor` | Verifica el estado del entorno de HOLDEN (Python, GCC). |
 
@@ -114,7 +116,7 @@ Ayuda de cada comando: `holden <comando> -h`.
 
 ### Salida JSON
 
-Con `--json`, estos comandos emiten el resultado como JSON por la salida estándar, para usarlo desde scripts, ripley o dredd: `holden generate`, `holden list`, `holden doctor`. El de `doctor --json` lleva `schema_version` y `ok`.
+Con `--json`, estos comandos emiten el resultado como JSON por la salida estándar, para usarlo desde scripts, ripley o dredd: `holden generate`, `holden run`, `holden list`, `holden doctor`. El de `doctor --json` lleva `schema_version` y `ok`.
 
 ### Códigos de salida
 
