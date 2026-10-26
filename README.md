@@ -57,9 +57,11 @@ gcc main.c mocks.c -Wl,--wrap=fopen -Wl,--wrap=fread -Wl,--wrap=rand -Wl,--wrap=
 Mocks disponibles: `malloc`, `fopen`, `fread`, `fwrite`, `fclose` (fallan desde la llamada
 `--fail-at` y dejan en `errno` la causa simulada: `ENOENT`, `EACCES`, `ENOSPC`, `EIO`…) y `rand`
 (con `srand`: la semilla del programa se ignora y la secuencia es siempre la misma). Cada mock trae
-`holden_reset_<función>()` y `holden_fallar_en_<función>(n)`; con varias funciones, `holden_reset()`
-las vuelve a todas al estado inicial. Llamalo al principio de cada test: si no, el contador sigue
-del test anterior y el resultado depende del orden.
+`holden_reset_<función>()` y `holden_fallar_en_<función>(n)`, y el archivo generado (con una o varias
+funciones) trae `holden_reset()`, que vuelve todos los mocks al estado del archivo: contadores, la
+llamada que falla (aunque un test la haya cambiado con `holden_fallar_en_*`) y la semilla de `rand`.
+Llamalo entre tests (p1_test lo hace solo con `P1_FALLAR_EN`): si no, lo que programó un test sigue
+armado en el siguiente y el resultado depende del orden.
 
 <!-- p1:referencia:inicio — generado por p1-tools/scripts/readme_generado.py: no editar a mano -->
 

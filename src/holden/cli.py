@@ -14,7 +14,7 @@ from rich.syntax import Syntax
 from rich.table import Table
 
 from holden import __version__
-from holden.core.generator import PLANTILLAS_MOCKS, FuncionNoSoportada, generar_conjunto, generar_mock
+from holden.core.generator import PLANTILLAS_MOCKS, FuncionNoSoportada, generar_conjunto
 
 console = Console()
 err_console = Console(stderr=True)
@@ -31,7 +31,7 @@ app = crear_app(
 
 @app.command("generate")
 def generate_cmd(
-    funciones: List[str] = typer.Argument(..., help="Funciones a mockear (ej: 'malloc', 'fopen fwrite', 'rand'). Varias van en un solo archivo con holden_reset()."),
+    funciones: List[str] = typer.Argument(..., help="Funciones a mockear (ej: 'malloc', 'fopen fwrite', 'rand'). Van en un solo archivo con holden_reset()."),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Archivo de destino donde escribir el código C del mock."),
     fail_at: int = typer.Option(1, "--fail-at", "-n", help="Número de invocación en la que inyectar el fallo (retornar NULL, 0 o EOF)."),
     seed: int = typer.Option(42, "--seed", "-s", help="Semilla fija de rand(): srand() del programa se ignora."),
@@ -40,10 +40,7 @@ def generate_cmd(
 ) -> None:
     """Genera un archivo C con la implementación del mock y wrapper de la función."""
     try:
-        if len(funciones) == 1:
-            mock = generar_mock(funciones[0], fail_at=fail_at, seed=seed, errno=errno_simulado)
-        else:
-            mock = generar_conjunto(funciones, fail_at=fail_at, seed=seed, errno=errno_simulado)
+        mock = generar_conjunto(funciones, fail_at=fail_at, seed=seed, errno=errno_simulado)
     except FuncionNoSoportada as exc:
         if json_output:
             print(json.dumps({"ok": False, "error": str(exc), "soportadas": sorted(PLANTILLAS_MOCKS)}, ensure_ascii=False))
@@ -68,8 +65,8 @@ def generate_cmd(
             title=f"Mock para {mock.funcion_objetivo} · enlazar con {flags}",
             border_style="cyan",
         ))
-    console.print("[dim]Entre tests: holden_reset_<función>() vuelve el contador a cero (holden_reset() si "
-                  "generaste varias) y holden_fallar_en_<función>(n) cambia en qué llamada falla.[/dim]")
+    console.print("[dim]Entre tests: holden_reset() vuelve todos los mocks al estado del archivo (contadores, "
+                  "fallos programados y semilla); holden_fallar_en_<función>(n) cambia en qué llamada falla.[/dim]")
 
 
 @app.command("list")

@@ -6,14 +6,17 @@ from typing import Dict, List, Optional
 
 from holden.core.models import MockSpec
 
-# Cada mock lleva, además del wrapper, `holden_reset_<f>()` (vuelve el contador a cero, QoL #488) y,
-# los que inyectan fallos, `holden_fallar_en_<f>(n)` (reprograma en qué llamada falla): sin esto,
-# en una suite los tests dependían del orden porque el contador seguía del test anterior.
+# Cada mock lleva, además del wrapper, `holden_reset_<f>()` y `holden_fallar_en_<f>(n)` (reprograma en
+# qué llamada falla). El reset vuelve el contador a cero **y** la llamada que falla a la del archivo
+# generado (QoL #488, Ola 22): si sólo ponía el contador en cero, un `holden_fallar_en_malloc(1)` de un
+# test seguía armado en el siguiente y el resultado dependía del orden.
 _CONTADOR = """static int __holden_{f}_calls = 0;
+static const int __holden_{f}_fail_at_inicial = {fail_at};
 static int __holden_{f}_fail_at = {fail_at};
 
 void holden_reset_{f}(void) {{
     __holden_{f}_calls = 0;
+    __holden_{f}_fail_at = __holden_{f}_fail_at_inicial;
 }}
 
 void holden_fallar_en_{f}(int n) {{
@@ -195,18 +198,19 @@ def generar_mock(funcion: str, estrategia: str = "fail_after_n", **params) -> Mo
 
 def generar_conjunto(funciones: List[str], fail_at: int = 1, seed: int = 42,
                      errno: Optional[str] = None) -> MockSpec:
-    """Varios mocks en un solo archivo, con `holden_reset()` que los vuelve a todos al estado
-    inicial: lo que se llama al principio de cada test (QoL #488)."""
+    """Uno o varios mocks en un solo archivo, con `holden_reset()` que los vuelve a todos al estado
+    inicial (contadores, fallos programados y semilla): lo que p1_test llama entre tests (QoL #488)."""
     mocks = [generar_mock(f, fail_at=fail_at, seed=seed, errno=errno if f.lower() in ERRNO_POR_DEFECTO else None)
              for f in dict.fromkeys(f.lower() for f in funciones)]
     resets = "\n".join(f"    holden_reset_{m.funcion_objetivo}();" for m in mocks)
     codigo = "\n".join(m.codigo_c for m in mocks) + (
         "\n// Vuelve todos los mocks al estado inicial: llamalo al principio de cada test.\n"
         f"void holden_reset(void) {{\n{resets}\n}}\n")
+    unico = mocks[0] if len(mocks) == 1 else None
     return MockSpec(
         funcion_objetivo=",".join(m.funcion_objetivo for m in mocks),
-        estrategia="conjunto",
-        parametros={m.funcion_objetivo: m.parametros for m in mocks},
+        estrategia=unico.estrategia if unico else "conjunto",
+        parametros=unico.parametros if unico else {m.funcion_objetivo: m.parametros for m in mocks},
         cabecera_c="".join(m.cabecera_c for m in mocks) + "void holden_reset(void);\n",
         codigo_c=codigo,
         flags_enlace=[f for m in mocks for f in m.flags_enlace],

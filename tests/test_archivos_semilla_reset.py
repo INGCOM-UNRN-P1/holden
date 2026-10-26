@@ -70,3 +70,48 @@ def test_cli_varias_funciones_en_json():
     assert res.exit_code == 0 and datos["funcion"] == "fopen,fread"
     assert "void holden_reset(void)" in datos["codigo_c"] and datos["parametros"]["fread"]["errno"] == "EIO"
     assert CliRunner().invoke(app, ["generate", "fopen", "--errno", "EPERRO"]).exit_code == 2
+
+
+ENTRE_TESTS = r"""
+#include <stdio.h>
+#include <stdlib.h>
+void holden_reset(void);
+void holden_fallar_en_malloc(int n);
+void holden_fallar_en_fopen(int n);
+
+int main(void) {
+    /* «test 1»: programa fallos en malloc y fopen */
+    holden_fallar_en_malloc(1);
+    holden_fallar_en_fopen(1);
+    int t1 = malloc(4) == NULL && fopen("/dev/null", "r") == NULL;
+    holden_reset();
+    /* «test 2»: no tiene que heredar nada del anterior */
+    void *p = malloc(4);
+    FILE *f = fopen("/dev/null", "r");
+    int t2 = p != NULL && f != NULL;
+    printf("%d %d\n", t1, t2);
+    free(p);
+    if (f) fclose(f);
+    return 0;
+}
+"""
+
+
+@necesita_gcc
+def test_holden_reset_desarma_lo_que_programo_un_test(tmp_path):
+    """Ola 22: el reset restaura también la llamada que falla, no sólo el contador."""
+    mock = generar_conjunto(["malloc", "fopen"], fail_at=0)
+    (tmp_path / "mocks.c").write_text(mock.codigo_c, encoding="utf-8")
+    (tmp_path / "p.c").write_text(ENTRE_TESTS, encoding="utf-8")
+    subprocess.run(["gcc", str(tmp_path / "p.c"), str(tmp_path / "mocks.c"), *mock.flags_enlace,
+                    "-o", str(tmp_path / "p")], check=True)
+    salida = subprocess.run([str(tmp_path / "p")], capture_output=True, text=True, check=True).stdout
+    assert salida.split() == ["1", "1"]
+
+
+def test_con_una_sola_funcion_tambien_hay_holden_reset():
+    runner = CliRunner()
+    res = runner.invoke(app, ["generate", "malloc", "--json"])
+    datos = json.loads(res.stdout)
+    assert "void holden_reset(void)" in datos["codigo_c"] and datos["estrategia"] == "fail_after_n"
+    assert datos["parametros"] == {"fail_at": 1} and datos["funcion"] == "malloc"
